@@ -177,6 +177,8 @@
 
   var ESQUEMA = [
     '{',
+    ' "medicoes": ["suas medidas, uma por item, em % da altura total (alturas) ou da largura total (larguras); veja o passo 1"],',
+    ' "geometria": {"frente": {"se": [x, y], "sd": [x, y], "id": [x, y], "ie": [x, y]}, "divisorias": [{"topo": [x, y], "base": [x, y]}]},   (pontos na imagem, de 0 a 1000; veja o passo 1)',
     ' "nome": "nome curto, ex.: Aparador com 3 portas",',
     ' "descricao": "uma frase sobre o móvel",',
     ' "familia": "mesa" ou "armario",',
@@ -185,15 +187,19 @@
     ' "espessura": 15, 18 ou 25, "espessura_tampo": 15, 18 ou 25,',
     ' "puxador": "nenhum" | "barra" | "botao" | "cava",',
     ' "pernas": "pes" ou "paineis", "pe_camadas": 2 ou 3, "saia": 80, "balanco": 30, "prateleira_inferior": true ou false, "altura_prateleira": 150,   (só para familia "mesa")',
-    ' "base": "rodape" | "pes" | "nenhuma", "altura_base": 70, "balanco": 0, "altura_gaveta": 160, "prateleiras_fixas": false, "colunas": [ {"peso": 1, "gavetas": 0, "resto": "portas" | "aberto" | "nenhum", "prateleiras": 1} ],   (só para familia "armario")',
+    ' "base": "rodape" | "pes" | "nenhuma", "altura_base": 70, "balanco": 0, "prateleiras_fixas": false,',
+    ' "colunas": [ {"peso": 1, "faixas": [ {"t": "gaveta" | "porta" | "vao", "h": 20, "prat": 0, "folhas": 1 ou 2, "lado": "esq" ou "dir"} ]} ],   (colunas e faixas só para familia "armario"; "folhas" e "lado" só em faixas "porta")',
     ' "confianca": 0.8,',
     ' "observacoes": ["até 4 frases curtas: o que identificou, o que assumiu, o que não foi possível fazer"]'
   ];
   var REGRAS = [
     '- "mesa" é qualquer móvel com tampo sobre pés ou painéis: mesa de jantar, mesa lateral, mesa de centro, escrivaninha simples, banco, banqueta. "armario" é móvel de caixaria com laterais: aparador, buffet, estante, nicho, criado-mudo, cômoda, rack, sapateira.',
-    '- Em "colunas", liste da esquerda para a direita cada vão separado por divisória vertical. "peso" é a largura relativa do vão. "gavetas" conta as gavetas empilhadas no alto do vão. "resto" diz o que há abaixo das gavetas: "portas", "aberto" (sem porta) ou "nenhum" quando as gavetas ocupam o vão inteiro. "prateleiras" conta as prateleiras internas.',
-    '- "base" é "rodape" quando o corpo assenta numa base recuada, "pes" quando há pés finos aparentes e "nenhuma" quando as laterais tocam o chão.',
-    '- Converta medidas dadas em metros ou centímetros para milímetros (1,60 m = 1600).',
+    '- Em "colunas", liste da esquerda para a direita cada vão separado por divisória vertical. "peso" é a largura relativa do vão: meça a distância entre as divisórias e não presuma colunas iguais.',
+    '- Em cada coluna, "faixas" lista de CIMA para BAIXO tudo o que aparece na frente do vão. "t" é "gaveta" (uma faixa por gaveta), "porta" (área coberta por porta) ou "vao" (nicho aberto, sem porta). "h" é a altura dessa faixa em % da altura da frente do móvel (do tampo até o chão, o pé ou o rodapé), e os "h" da coluna somam 100. "prat" é o número de prateleiras internas, igualmente espaçadas, só em "porta" e "vao".',
+    '- Alturas diferentes são normais: gavetas de uma cômoda costumam ser menores em cima e maiores embaixo, e cada uma tem o seu "h". Gavetas, portas e vãos podem aparecer em qualquer ordem (portas em cima e gavetas embaixo, por exemplo). Exemplo só de formato: [{"t":"gaveta","h":14},{"t":"gaveta","h":22},{"t":"porta","h":64,"prat":1}].',
+    '- Em faixas "porta", "folhas" é o número de portas lado a lado que aparecem nessa faixa: conte as linhas verticais de separação que você VÊ. Uma porta única, mesmo larga, é comum; não presuma duas folhas só porque o vão é largo. "lado" é o lado das dobradiças quando há uma folha só ("esq" ou "dir"); o puxador fica no lado oposto. Com duas folhas, omita "lado".',
+    '- Se um vão aberto tem prateleiras com espaços diferentes, use várias faixas "vao" seguidas, uma por espaço, com "prat" 0. Use "prat" só quando os espaços forem iguais.',
+    '- Converta medidas dadas em metros ou centímetros para milímetros (1,60 m = 1600). Alturas de gaveta ou de nicho dadas em mm ou cm viram % da altura da frente (altura total menos tampo e base).',
     '- O gerador só faz móveis de MDF em caixaria ou tampo com pés, com portas de abrir e gavetas. Se o pedido incluir algo fora disso (portas de correr, vidro, curvas, metal), faça a aproximação mais próxima e diga isso em "observacoes".'
   ];
 
@@ -204,7 +210,7 @@
   function montarPrompt(o) {
     var r = [];
     r.push('Você é um marceneiro projetista brasileiro. ' + (o.foto
-      ? 'A imagem anexa é a foto de um móvel simples. ' + (o.texto ? 'Descreva esse móvel já com os ajustes do pedido escrito, ' : 'Descreva esse móvel ') + 'como parâmetros de um gerador paramétrico de móveis em MDF.'
+      ? 'A imagem anexa é a foto de um móvel simples. ' + (o.texto ? 'Descreva esse móvel já com os ajustes do pedido escrito, ' : 'Descreva esse móvel ') + 'como parâmetros de um gerador paramétrico de móveis em MDF. O objetivo principal é a FIDELIDADE ÀS PROPORÇÕES da foto: o modelo gerado deve ter as mesmas proporções do móvel fotografado.'
       : 'Não há foto: projete o móvel descrito no pedido escrito como parâmetros de um gerador paramétrico de móveis em MDF.'));
     if (o.texto) {
       r.push('');
@@ -213,13 +219,26 @@
         ? 'Quando o pedido contrariar a foto, vale o pedido. Em tudo que o pedido não mencionar, siga a foto.'
         : 'Em tudo que o pedido não mencionar, escolha o que é típico para esse tipo de móvel no Brasil.');
     }
+    if (o.foto) {
+      r.push('');
+      r.push('PASSO 1, MEDIR (campo "medicoes", que deve vir primeiro no JSON). Antes de preencher os outros campos, meça a foto e escreva as medidas, usando a altura total do móvel como régua (100%):');
+      r.push('- a razão largura ÷ altura e a razão profundidade ÷ altura, corrigindo a perspectiva (um móvel visto de lado ou de cima parece mais fundo e menos largo do que é);');
+      r.push('- a espessura do tampo e a altura da base (rodapé ou pés) em % da altura;');
+      r.push('- a largura de cada coluna em % da largura total;');
+      r.push('- a altura de cada gaveta, porta e nicho, de cima para baixo, em % da altura da frente, uma linha por item. Compare cada frente com as vizinhas: se uma parece maior que a outra, os valores têm de ser diferentes. Repita o mesmo valor só quando as frentes parecerem iguais;');
+      r.push('- quantas folhas de porta há em cada faixa de portas (conte as linhas verticais de separação) e de que lado ficam as dobradiças (o lado oposto ao puxador);');
+      r.push('- quantas prateleiras há em cada vão aberto e se os espaços entre elas são iguais.');
+      r.push('Campo "geometria" (obrigatório quando houver duas ou mais colunas): o app usa estes pontos para calcular a largura de cada coluna com a perspectiva corrigida, então precisam ser precisos. Use coordenadas da imagem inteira, de 0 a 1000 (x da esquerda para a direita, y de cima para baixo). Em "frente", dê os quatro cantos da frente do móvel, no encontro com as laterais: "se" superior esquerdo, "sd" superior direito, "id" inferior direito, "ie" inferior esquerdo (do tampo até o chão, o pé ou o rodapé). Se um canto estiver fora da foto, estime onde ele ficaria prolongando as linhas do móvel. Em "divisorias", liste da esquerda para a direita cada linha vertical que separa colunas: "topo" é o ponto onde ela encontra a borda de cima da frente e "base" o ponto onde encontra a borda de baixo, ambos sobre a própria linha. Meça no ponto da linha, não por estimativa visual. Sem divisória (coluna única), use "divisorias": [].');
+      r.push('Se a foto cortar o móvel (sem o chão, sem um dos lados), diga isso em "observacoes" e estime a parte que falta de forma coerente com o tipo de móvel. Nas larguras de coluna de "medicoes" e em "peso", NÃO presuma colunas iguais, nem que o lado mais próximo da câmera é o mais largo: ele só parece maior pela perspectiva.');
+      r.push('PASSO 2, CONVERTER. Estime a altura real em mm para esse tipo de móvel e calcule "largura" e "profundidade" a partir das razões medidas (largura = altura × razão). Não troque o que mediu por medidas "típicas". As faixas das colunas usam os % medidos.');
+    }
     r.push('');
-    r.push('Responda somente com um objeto JSON, sem texto fora dele, neste formato (todas as medidas em milímetros):');
-    Array.prototype.push.apply(r, ESQUEMA);
+    r.push('Responda somente com um objeto JSON, sem texto fora dele, neste formato (todas as medidas em milímetros, exceto onde indicado %):');
+    Array.prototype.push.apply(r, ESQUEMA.filter(function (l) { return o.foto || (l.indexOf('"medicoes"') < 0 && l.indexOf('"geometria"') < 0); }));
     r.push('}');
     r.push('');
     r.push('Regras:');
-    if (o.foto) r.push('- Uma foto não tem escala. Estime medidas reais típicas para esse tipo de móvel no Brasil, mantendo as proporções que aparecem na foto.');
+    if (o.foto) r.push('- Uma foto não tem escala: estime a altura real típica para esse tipo de móvel no Brasil e deixe as demais medidas seguirem as proporções medidas.');
     else r.push('- Use as medidas do pedido. As que faltarem, estime com valores típicos para esse tipo de móvel no Brasil.');
     Array.prototype.push.apply(r, REGRAS);
     r.push('- A espessura do MDF escolhida por quem usa é ' + o.T + ' mm. Use esse valor em "espessura", a menos que o pedido peça outra.');
@@ -228,30 +247,45 @@
     return r.join('\n');
   }
 
-  function paraEsquema(p) {
+  function paraEsquema(p, frenteW) {
     var o = { nome: p.nome, familia: p.familia, largura: p.W, altura: p.H, profundidade: p.D, acabamento: p.acabamento, espessura: p.T, espessura_tampo: p.Tt, puxador: p.puxador };
     if (p.familia === 'mesa') {
       o.pernas = p.pernas; o.pe_camadas = p.peCamadas; o.saia = p.saia; o.balanco = p.balanco;
       o.prateleira_inferior = !!p.prateleiraInf; o.altura_prateleira = p.alturaPrateleira;
     } else {
-      o.base = p.base; o.altura_base = p.alturaBase; o.balanco = p.balanco; o.altura_gaveta = p.alturaGaveta;
+      o.base = p.base; o.altura_base = p.alturaBase; o.balanco = p.balanco;
       o.prateleiras_fixas = !!p.prateleirasFixas;
-      o.colunas = p.colunas.map(function (c) { return { peso: c.peso, gavetas: c.gavetas, resto: c.resto, prateleiras: c.prateleiras }; });
+      o.colunas = p.colunas.map(function (c, i) {
+        return {
+          peso: c.peso,
+          faixas: c.faixas.map(function (f) {
+            var x = { t: f.t, h: Math.round(f.h * 1000) / 10 };
+            if (f.t !== 'gaveta') x.prat = f.prat;
+            if (f.t === 'porta') {
+              var fw = frenteW && frenteW[i] ? frenteW[i] : 0;
+              var folhas = f.folhas ? (f.folhas === 2 && fw && fw < 300 ? 1 : f.folhas) : (fw > 520 ? 2 : 1);
+              x.folhas = folhas;
+              if (folhas === 1 && f.lado) x.lado = f.lado;
+            }
+            return x;
+          })
+        };
+      });
     }
     return o;
   }
 
-  function montarPromptAjuste(p, texto) {
+  function montarPromptAjuste(p, texto, frenteW) {
     var r = [];
     r.push('Você é um marceneiro projetista brasileiro. Um gerador paramétrico de móveis em MDF tem o projeto atual abaixo, em JSON, com medidas em milímetros.');
     r.push('');
     r.push('PROJETO ATUAL:');
-    r.push(JSON.stringify(paraEsquema(p)));
+    r.push(JSON.stringify(paraEsquema(p, frenteW)));
     r.push('');
     Array.prototype.push.apply(r, blocoPedido(texto));
     r.push('');
     r.push('Aplique o pedido e responda somente com um objeto JSON, sem texto fora dele: o projeto COMPLETO já ajustado, nos mesmos campos do projeto atual, mais "resumo" (uma frase curta dizendo o que você mudou) e "observacoes" (até 3 frases curtas sobre o que assumiu ou não foi possível fazer). Campos possíveis:');
-    var campos = ESQUEMA.filter(function (l) { return l.indexOf('"descricao"') < 0 && l.indexOf('"confianca"') < 0; });
+    var campos = ESQUEMA.filter(function (l) { return l.indexOf('"descricao"') < 0 && l.indexOf('"confianca"') < 0 && l.indexOf('"medicoes"') < 0 && l.indexOf('"geometria"') < 0; });
     campos[campos.length - 1] += ',';
     Array.prototype.push.apply(r, campos);
     r.push(' "resumo": "frase curta"');
@@ -260,7 +294,8 @@
     r.push('Regras:');
     r.push('- Mude somente o que o pedido pede e mantenha todo o resto exatamente como está no projeto atual, inclusive o nome, salvo se o pedido mudar o tipo de móvel.');
     r.push('- Mudança sem valor ("mais largo", "mais baixo") vale cerca de 15 a 20% da medida. "Dez centímetros a mais" soma 100 mm.');
-    r.push('- Para "mais uma gaveta" ou "mais uma coluna", some ao que já existe; ao tirar colunas, as que sobram mantêm sua largura relativa.');
+    r.push('- Para "mais uma gaveta" ou "mais uma coluna", some ao que já existe; ao tirar colunas, as que sobram mantêm sua largura relativa. Ao somar ou tirar uma faixa, refaça os "h" da coluna para continuarem somando 100 e mexa o mínimo possível nas outras alturas.');
+    r.push('- Mudar só a altura de uma gaveta (ou de uma porta, ou de um vão) muda apenas o "h" daquela faixa; as outras compensam proporcionalmente.');
     Array.prototype.push.apply(r, REGRAS);
     return r.join('\n');
   }
@@ -333,6 +368,87 @@
     ta.focus();
   }
 
+  /* larguras das colunas a partir dos pontos da foto (perspectiva corrigida). Muda p.colunas[].peso. */
+  function aplicarGeometria(p, geo, texto) {
+    try {
+      if (!geo || p.familia !== 'armario' || !Array.isArray(p.colunas)) return null;
+      if (texto && /colun|divis|v[aã]o|largura d/i.test(texto)) return null;
+      var n = p.colunas.length;
+      var r = E.colunasPorGeometria(geo, n);
+      if (!r) return null;
+      var soma = p.colunas.reduce(function (a, c) { return a + (Number(c.peso) > 0 ? Number(c.peso) : 1); }, 0);
+      var coerente = r.frac.every(function (f, i) {
+        var q = (Number(p.colunas[i].peso) > 0 ? Number(p.colunas[i].peso) : 1) / soma;
+        return f / q > 0.4 && f / q < 2.5;
+      });
+      if (!coerente) return null;
+      r.frac.forEach(function (f, i) { p.colunas[i].peso = Math.round(f * n * 100) / 100; });
+      return r.frac.map(function (f) { return Math.round(f * 100); });
+    } catch (e) { return null; }
+  }
+
+  /* desenho frontal do modelo (vista de frente, sem perspectiva), para o Claude comparar com a foto */
+  function desenharFrente(m) {
+    var b = m.bounds, W = b.W, H = b.H, pad = 36, esc2 = 720 / Math.max(W, H);
+    var cw = Math.round(W * esc2 + 2 * pad), ch = Math.round(H * esc2 + 2 * pad);
+    var cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+    var g = cv.getContext('2d');
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, cw, ch);
+    function X(x) { return pad + (x - b.min[0]) * esc2; }
+    function Y(y) { return pad + (b.max[1] - y) * esc2; }
+    var cor = { tampo: '#6b6b6b', fundo: '#dcdcdc', frente: '#f1f1f1', pe: '#9a9a9a', rodape: '#b5b5b5' };
+    var ordem = m.parts.slice().sort(function (a, c) { return (a.min[2] + a.max[2]) - (c.min[2] + c.max[2]); });
+    g.lineJoin = 'round';
+    ordem.forEach(function (pt) {
+      if (pt.grupo === 'gaveta') return;
+      var x0 = X(pt.min[0]), x1 = X(pt.max[0]), y0 = Y(pt.max[1]), y1 = Y(pt.min[1]);
+      g.fillStyle = cor[pt.grupo] || '#c9c9c9';
+      g.fillRect(x0, y0, x1 - x0, y1 - y0);
+      g.strokeStyle = '#1b1b1b'; g.lineWidth = pt.grupo === 'frente' ? 2.5 : 1.5;
+      g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    });
+    g.strokeStyle = '#1b1b1b'; g.lineCap = 'round';
+    (m.deco || []).forEach(function (d) {
+      if (d.tipo !== 'barra' && d.tipo !== 'botao') return;
+      var cx = X(d.pos[0]), cy = Y(d.pos[1]);
+      g.lineWidth = d.tipo === 'botao' ? 8 : 5;
+      g.beginPath();
+      if (d.tipo === 'botao') { g.moveTo(cx, cy); g.lineTo(cx + 0.1, cy); }
+      else if (d.orient === 'v') { g.moveTo(cx, cy - d.len * esc2 / 2); g.lineTo(cx, cy + d.len * esc2 / 2); }
+      else { g.moveTo(cx - d.len * esc2 / 2, cy); g.lineTo(cx + d.len * esc2 / 2, cy); }
+      g.stroke();
+    });
+    return new Promise(function (ok, no) { cv.toBlob(function (bl) { bl ? ok(bl) : no(new Error('png')); }, 'image/png'); });
+  }
+
+  function montarPromptConferencia(m, texto, dado, geoOk) {
+    var r = [];
+    r.push('Você é um marceneiro projetista brasileiro. Há duas imagens anexas. A 1ª é a FOTO de um móvel. A 2ª é um DESENHO FRONTAL (vista de frente, sem perspectiva, em escala) do projeto gerado a partir da foto numa primeira leitura. O desenho tem ' + Math.round(m.bounds.W) + ' mm de largura por ' + Math.round(m.bounds.H) + ' mm de altura.');
+    r.push('Sua tarefa é conferir se o desenho tem as mesmas proporções e a mesma composição do móvel da foto, e corrigir o JSON do projeto onde houver diferença. Compare olhando as duas imagens, nesta ordem:');
+    var tot = m.baias.reduce(function (a, b) { return a + b; }, 0) || 1;
+    var pct = m.baias.map(function (b) { return Math.round(100 * b / tot); });
+    r.push('1. Número de colunas e largura de cada uma em relação ao conjunto. A foto tem perspectiva: o lado mais próximo da câmera parece maior, então corrija mentalmente. No desenho, as colunas, da esquerda para a direita, têm ' + pct.join('%, ') + '% da largura útil' + (pct.length > 1 ? (geoOk ? '. Esses valores vieram de uma medição geométrica da foto com a perspectiva corrigida: só mude se o desenho estiver claramente diferente da foto.' : '. Veja se as proporções entre elas batem com a foto e corrija se não baterem.') : '.'));
+    r.push('2. Em cada coluna, o número de faixas, o tipo de cada uma (gaveta, porta, vão) e a altura de cada uma em relação à altura da frente.');
+    r.push('3. Número de folhas de cada porta (conte as linhas verticais de separação na foto) e lado das dobradiças.');
+    r.push('4. Proporção geral entre largura, altura e profundidade, a altura e a espessura do tampo, a base (rodapé ou pés) e os puxadores.');
+    r.push('Mantenha o que já está igual à foto e mude somente o que for diferente, usando o valor que você mede na foto. Não "arredonde" para valores iguais: gavetas, colunas e vãos de tamanhos diferentes na foto têm de ter tamanhos diferentes no projeto.');
+    if (texto) { r.push(''); Array.prototype.push.apply(r, blocoPedido(texto)); r.push('O pedido escrito vale mais que a foto onde os dois divergem.'); }
+    if (dado) r.push('Medidas reais informadas por quem usa o app, que não devem mudar: ' + dado + '.');
+    r.push('');
+    r.push('PROJETO ATUAL:');
+    r.push(JSON.stringify(paraEsquema(m.params, m.frenteW)));
+    r.push('');
+    r.push('Responda somente com um objeto JSON, sem texto fora dele: o projeto COMPLETO já conferido, nos mesmos campos do projeto atual, mais "diferencas" (lista de frases curtas dizendo o que você mudou, vazia se nada mudou). Campos possíveis:');
+    var campos = ESQUEMA.filter(function (l) { return l.indexOf('"descricao"') < 0 && l.indexOf('"confianca"') < 0 && l.indexOf('"medicoes"') < 0 && l.indexOf('"geometria"') < 0 && l.indexOf('"observacoes"') < 0; });
+    Array.prototype.push.apply(r, campos);
+    r.push(' "diferencas": ["frase curta"]');
+    r.push('}');
+    r.push('');
+    r.push('Regras:');
+    Array.prototype.push.apply(r, REGRAS);
+    return r.join('\n');
+  }
+
   async function gerar() {
     var texto = textoInicio();
     if (!st.foto && !texto) return;
@@ -340,13 +456,13 @@
     btn.disabled = true;
     var ctx = st.foto ? 'foto' : 'texto';
     setStatus('carregando', st.foto
-      ? (texto ? 'Claude está olhando a foto e aplicando o seu pedido. Leva de 10 a 40 segundos.' : 'Claude está olhando a foto e estimando o projeto. Leva de 10 a 40 segundos.')
+      ? (texto ? 'Claude está medindo a foto e aplicando o seu pedido. Pode levar cerca de um minuto.' : 'Claude está medindo as proporções da foto. Pode levar cerca de um minuto.')
       : 'Claude está projetando o móvel que você descreveu. Leva de 10 a 40 segundos.', true);
     var ctl = new AbortController(); st.ctl = ctl;
     try {
       var sample = await getSample();
       if (!sample) throw { code: 'indisponivel' };
-      var opts = { modelTier: 'default', signal: ctl.signal };
+      var opts = { modelTier: st.foto ? 'complex' : 'default', signal: ctl.signal };
       if (st.foto) {
         var caps = null;
         try { caps = await sample.limits(); } catch (e) { caps = null; }
@@ -356,14 +472,38 @@
       var d = [];
       var w = numOuNada($('#in-W').value), h = numOuNada($('#in-H').value), pr = numOuNada($('#in-D').value);
       if (w || h || pr) d.push('Medidas reais informadas por quem usa o app (use como verdade e mantenha as proporções do móvel nas demais): ' + [w ? 'largura ' + w + ' mm' : '', h ? 'altura ' + h + ' mm' : '', pr ? 'profundidade ' + pr + ' mm' : ''].filter(Boolean).join(', ') + '.');
+      var conferir = !!(st.foto && $('#in-conf') && $('#in-conf').checked && opts.images && caps.images.maxCount >= 2);
+      if (conferir) setStatus('carregando', 'Etapa 1 de 2: Claude está medindo a foto' + (texto ? ' e aplicando o seu pedido' : '') + '. Pode levar cerca de um minuto.', true);
       var raw = await sample.json(montarPrompt({ foto: !!st.foto, texto: texto, T: st.T, dicas: d.join(' ') }), opts);
       var p = mapear(raw, { texto: !!texto, T: st.T });
+      var geoInfo = st.foto ? aplicarGeometria(p, raw && raw.geometria, texto) : null;
       var conf = parseFloat(raw && raw.confianca);
       var obs = Array.isArray(raw && raw.observacoes) ? raw.observacoes.slice(0, 4).map(function (x) { return textoCurto(x, 220); }).filter(Boolean) : [];
       var analise = {
         fotoUrl: st.foto ? st.foto.url : null, pedido: textoCurto(texto, 600), descricao: textoCurto(raw && raw.descricao, 240), obs: obs,
         conf: isFinite(conf) ? Math.max(0, Math.min(1, conf)) : null
       };
+      if (geoInfo) analise.obs.push('Larguras das colunas medidas na foto, com a perspectiva corrigida: ' + geoInfo.map(function (x) { return x + '%'; }).join(' e ') + ' da largura, da esquerda para a direita.');
+      if (conferir) {
+        setStatus('carregando', 'Etapa 2 de 2: conferindo as proporções com o desenho do modelo. Pode levar cerca de um minuto.', true);
+        try {
+          var m1 = E.build(p);
+          var png = await desenharFrente(m1);
+          var dadoTxt = [w ? 'largura ' + w + ' mm' : '', h ? 'altura ' + h + ' mm' : '', pr ? 'profundidade ' + pr + ' mm' : ''].filter(Boolean).join(', ');
+          var raw2 = await sample.json(montarPromptConferencia(m1, texto, dadoTxt, !!geoInfo), { modelTier: 'complex', signal: ctl.signal, images: [opts.images[0], png] });
+          var p2 = mesclar(m1.params, mapear(raw2, { ajuste: true, T: m1.params.T }));
+          if (w) p2.W = w; if (h) p2.H = h; if (pr) p2.D = pr;
+          var dif = Array.isArray(raw2 && raw2.diferencas) ? raw2.diferencas.slice(0, 4).map(function (x) { return textoCurto(x, 200); }).filter(Boolean) : [];
+          var semMudanca = Array.isArray(raw2 && raw2.diferencas) && !dif.length;
+          if (!semMudanca && JSON.stringify(E.normalize(p2)) !== JSON.stringify(E.normalize(m1.params))) {
+            p = p2;
+            analise.obs = analise.obs.concat(dif.length ? dif.map(function (x) { return 'Conferência: ' + x; }) : ['Conferência: ajustei algumas proporções.']);
+          } else analise.obs = analise.obs.concat(['Conferência: o desenho bate com a foto.']);
+        } catch (e2) {
+          if (e2 && e2.code === 'cancelled') throw e2;
+          analise.obs = analise.obs.concat(['Não consegui conferir com o desenho; ficou a primeira leitura.']);
+        }
+      }
       setStatus(null);
       abrirProjeto(p, analise);
     } catch (e) {
@@ -409,7 +549,7 @@
       var sample = await getSample();
       if (!sample) throw { code: 'indisponivel' };
       var antes = clone(st.params);
-      var raw = await sample.json(montarPromptAjuste(antes, texto), { modelTier: 'default', signal: ctl.signal });
+      var raw = await sample.json(montarPromptAjuste(antes, texto, st.model && st.model.frenteW), { modelTier: 'default', signal: ctl.signal });
       var novo = mesclar(antes, mapear(raw, { ajuste: true, T: antes.T }));
       var igual = JSON.stringify(E.normalize(novo)) === JSON.stringify(E.normalize(antes));
       var obs = Array.isArray(raw && raw.observacoes) ? raw.observacoes.slice(0, 3).map(function (x) { return textoCurto(x, 200); }).filter(Boolean) : [];
@@ -552,18 +692,33 @@
       h.push('</div>');
       h.push('<div class="card sec"><h3>Colunas, da esquerda para a direita</h3>');
       p.colunas.forEach(function (c, i) {
-        var w = m.baias[i];
+        var w = m.baias[i], fm = (m.faixasMm && m.faixasMm[i]) || [];
         h.push('<div class="coluna" data-ci="' + i + '"><header><b>Coluna ' + (i + 1) + '</b><span data-colw="' + i + '">' + (w ? mm(w) + ' mm de vão' : '') + '</span>' +
           (p.colunas.length > 1 ? '<button type="button" class="rm" data-act="rm" data-ci="' + i + '">Remover</button>' : '') + '</header>');
         h.push('<div class="field"><span>Largura relativa</span><input type="range" min="0.4" max="3" step="0.1" value="' + c.peso + '" data-ci="' + i + '" data-cf="peso"></div>');
-        h.push('<div class="grid2"><div class="field"><span>Gavetas</span><div class="stepper"><button type="button" data-ci="' + i + '" data-cf="gavetas" data-d="-1" aria-label="Menos gavetas">−</button><output>' + c.gavetas + '</output><button type="button" data-ci="' + i + '" data-cf="gavetas" data-d="1" aria-label="Mais gavetas">+</button></div></div>');
-        if (c.resto !== 'nenhum') h.push('<div class="field"><span>Prateleiras</span><div class="stepper"><button type="button" data-ci="' + i + '" data-cf="prateleiras" data-d="-1" aria-label="Menos prateleiras">−</button><output>' + c.prateleiras + '</output><button type="button" data-ci="' + i + '" data-cf="prateleiras" data-d="1" aria-label="Mais prateleiras">+</button></div></div>');
+        h.push('<div class="field"><span>Frente, de cima para baixo</span><div class="faixas">');
+        c.faixas.forEach(function (f, j) {
+          var pct = String(+(f.h * 100).toFixed(1));
+          var at = 'data-ci="' + i + '" data-fi="' + j + '"';
+          h.push('<div class="faixa t-' + f.t + '"><div class="l1">' +
+            '<select class="sel" ' + at + ' data-ff="t" aria-label="Tipo da faixa ' + (j + 1) + '">' + [['gaveta', 'Gaveta'], ['porta', 'Portas'], ['vao', 'Vão aberto']].map(function (o) {
+              return '<option value="' + o[0] + '"' + (f.t === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+            }).join('') + '</select>' +
+            '<div class="num"><input type="number" inputmode="decimal" min="3" max="95" step="1" value="' + pct + '" ' + at + ' data-ff="h" aria-label="Altura da faixa ' + (j + 1) + ' em porcentagem"><em>%</em></div></div>' +
+            '<div class="l2"><span class="mmv">' + (fm[j] ? '≈ ' + mm(fm[j]) + ' mm' : '') + '</span>' +
+            (f.t !== 'gaveta' ? '<div class="stepper" title="Prateleiras"><button type="button" ' + at + ' data-act="fprat" data-d="-1" aria-label="Menos prateleiras">−</button><output>' + f.prat + ' prat.</output><button type="button" ' + at + ' data-act="fprat" data-d="1" aria-label="Mais prateleiras">+</button></div>' : '') +
+            '<span class="mv"><button type="button" class="ic" ' + at + ' data-act="fmov" data-d="-1" aria-label="Subir"' + (j === 0 ? ' disabled' : '') + '>↑</button>' +
+            '<button type="button" class="ic" ' + at + ' data-act="fmov" data-d="1" aria-label="Descer"' + (j === c.faixas.length - 1 ? ' disabled' : '') + '>↓</button>' +
+            '<button type="button" class="ic rm" ' + at + ' data-act="frm" aria-label="Remover faixa"' + (c.faixas.length < 2 ? ' disabled' : '') + '>✕</button></span></div>' +
+            (f.t === 'porta' ? '<div class="l3"><label><span>Folhas</span><select class="sel" ' + at + ' data-ff="folhas">' + [[0, 'Automático'], [1, '1 porta'], [2, '2 portas']].map(function (o) {
+              return '<option value="' + o[0] + '"' + ((f.folhas || 0) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+            }).join('') + '</select></label><label><span>Dobradiças</span><select class="sel" ' + at + ' data-ff="lado"' + (f.folhas === 2 ? ' disabled' : '') + '>' + [['', 'Automático'], ['esq', 'À esquerda'], ['dir', 'À direita']].map(function (o) {
+              return '<option value="' + o[0] + '"' + ((f.lado || '') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+            }).join('') + '</select></label></div>' : '') + '</div>');
+        });
+        h.push('</div></div>');
+        if (c.faixas.length < 8) h.push('<div class="faixas-add"><button type="button" class="btn ghost sm" data-act="fadd" data-ci="' + i + '" data-t="gaveta">+ Gaveta</button><button type="button" class="btn ghost sm" data-act="fadd" data-ci="' + i + '" data-t="porta">+ Portas</button><button type="button" class="btn ghost sm" data-act="fadd" data-ci="' + i + '" data-t="vao">+ Vão aberto</button></div>');
         h.push('</div>');
-        var restoOpts = [['portas', 'Portas'], ['aberto', 'Aberto']];
-        if (c.gavetas > 0) restoOpts.push(['nenhum', 'Só gavetas']);
-        h.push('<div class="field"><span>' + (c.gavetas > 0 ? 'Abaixo das gavetas' : 'Frente do vão') + '</span><div class="seg" role="group">' + restoOpts.map(function (o) {
-          return '<button type="button" data-ci="' + i + '" data-cf="resto" data-v="' + o[0] + '" aria-pressed="' + (c.resto === o[0]) + '">' + o[1] + '</button>';
-        }).join('') + '</div></div></div>');
       });
       if (p.colunas.length < 6) h.push('<button type="button" class="btn ghost" data-act="add">+ Adicionar coluna</button>');
       h.push('</div>');
@@ -605,6 +760,20 @@
     });
     pane.addEventListener('change', function (e) {
       var t = e.target;
+      if (t.matches('[data-ff]')) {
+        var fz2 = st.params.colunas[Number(t.dataset.ci)].faixas, f2 = fz2[Number(t.dataset.fi)];
+        if (t.dataset.ff === 't') { f2.t = t.value; if (f2.t === 'gaveta') f2.prat = 0; else if (!f2.prat) f2.prat = 0; }
+        else if (t.dataset.ff === 'folhas') f2.folhas = Number(t.value);
+        else if (t.dataset.ff === 'lado') f2.lado = t.value;
+        else {
+          var v2 = parseFloat(String(t.value).replace(',', '.'));
+          if (!isFinite(v2)) { commit({ normalizar: true }); return; }
+          v2 = Math.max(3, Math.min(95, v2)) / 100;
+          var resto = fz2.reduce(function (a, f) { return f === f2 ? a : a + f.h; }, 0) || 1;
+          fz2.forEach(function (f) { f.h = f === f2 ? v2 : f.h * (1 - v2) / resto; });
+        }
+        commit({ normalizar: true }); return;
+      }
       if (!t.matches('input[data-k]')) return;
       clearTimeout(tDeb);
       commit({ normalizar: true, manterForma: true });
@@ -620,18 +789,22 @@
       if (ac === 'ver3d') { irPara('3d'); return; }
       if (ac === 'chip') { anexar($('#aj-txt'), b.dataset.add); return; }
       if (b.dataset.act === 'add') {
-        var last = p.colunas[p.colunas.length - 1] || { peso: 1, gavetas: 0, resto: 'portas', prateleiras: 1 };
+        var last = p.colunas[p.colunas.length - 1] || { peso: 1, faixas: [{ t: 'porta', h: 1, prat: 1 }] };
         p.colunas.push(clone(last)); commit({ normalizar: true }); return;
       }
       if (b.dataset.act === 'rm') { p.colunas.splice(Number(b.dataset.ci), 1); commit({ normalizar: true }); return; }
-      if (b.dataset.cf) {
-        var c = p.colunas[Number(b.dataset.ci)];
-        if (b.dataset.cf === 'resto') c.resto = b.dataset.v;
-        else {
-          var f = b.dataset.cf, lim = f === 'gavetas' ? 6 : 8;
-          c[f] = Math.max(0, Math.min(lim, (c[f] || 0) + Number(b.dataset.d)));
-          if (f === 'gavetas' && c.gavetas === 0 && c.resto === 'nenhum') c.resto = 'aberto';
-        }
+      if (ac === 'fadd' || ac === 'frm' || ac === 'fmov' || ac === 'fprat') {
+        var cc = p.colunas[Number(b.dataset.ci)], fi = Number(b.dataset.fi), fz = cc.faixas;
+        if (ac === 'fadd') {
+          var n0 = fz.length, t = b.dataset.t, pos = n0;
+          if (t === 'gaveta') { pos = 0; while (pos < n0 && fz[pos].t === 'gaveta') pos++; }
+          fz.forEach(function (f) { f.h = f.h * n0 / (n0 + 1); });
+          fz.splice(pos, 0, { t: t, h: 1 / (n0 + 1), prat: t === 'gaveta' ? 0 : 1 });
+        } else if (ac === 'frm') { if (fz.length > 1) fz.splice(fi, 1); }
+        else if (ac === 'fmov') {
+          var to = fi + Number(b.dataset.d);
+          if (to >= 0 && to < fz.length) { var tmp = fz[fi]; fz[fi] = fz[to]; fz[to] = tmp; }
+        } else fz[fi].prat = Math.max(0, Math.min(8, (fz[fi].prat || 0) + Number(b.dataset.d)));
         commit({ normalizar: true }); return;
       }
       if (!b.dataset.k) return;
@@ -879,7 +1052,7 @@
       window.claude.use('downloads').then(function (d) { st.dl = d || null; if (st.dl) { st.dirty.lista = true; if (st.aba === 'lista') renderAba('lista'); } }, function () { });
       getSample();
     }
-    window.__esquadro = { st: st, commit: commit, irPara: irPara, abrirProjeto: abrirProjeto, E: E, V: V, mapear: mapear, ajustar: ajustar, montarPrompt: montarPrompt, montarPromptAjuste: montarPromptAjuste };
+    window.__esquadro = { st: st, commit: commit, irPara: irPara, abrirProjeto: abrirProjeto, E: E, V: V, mapear: mapear, ajustar: ajustar, montarPrompt: montarPrompt, montarPromptAjuste: montarPromptAjuste, desenharFrente: desenharFrente };
   }
   partir();
 })();

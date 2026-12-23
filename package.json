@@ -1,11 +1,11 @@
 {
   "name": "esquadro",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Projeto 3D de móveis simples em MDF a partir de uma foto, com plano de corte, furação e lista de ferragens.",
   "license": "MIT",
   "private": true,
   "scripts": {
-    "test": "node tests/presets.test.js && node tests/fuzz.test.js",
+    "test": "node tests/presets.test.js && node tests/fuzz.test.js && node tests/faixas.test.js && node tests/portas.test.js && node tests/geometria.test.js",
     "start": "python3 -m http.server 8080"
   }
 }

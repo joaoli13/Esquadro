@@ -21,4 +21,4 @@ for (let i=0;i<400;i++){
   if (placed!==expected) fail('peças perdidas '+placed+' vs '+expected, m.params);
   maxMs=Math.max(maxMs,Date.now()-t0); n++;
 }
-console.log('casos', n, 'falhas', bad, 'maior tempo ms', maxMs);
+console.log('casos', n, 'falhas', bad, 'maior tempo ms', maxMs); if (bad) process.exit(1);

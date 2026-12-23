@@ -32,4 +32,4 @@ for (const pr of E.PRESETS) {
 }
 const m = E.build(E.PRESETS[1].params);
 console.log('\n'+E.texto(m, E.nest(m,{})));
-console.log('\nfalhas', bad);
+console.log('\nfalhas', bad); if (bad) process.exit(1);

@@ -231,6 +231,28 @@ textarea.area::placeholder{color:var(--ink-3)}
 .coluna header span{font:500 12px var(--f-mono);color:var(--ink-2)}
 .coluna .rm{border:0;background:none;color:var(--err);font-size:13px;font-weight:600;padding:4px 6px}
 .coluna input[type=range]{width:100%;accent-color:var(--accent)}
+.faixas{display:flex;flex-direction:column;gap:8px}
+.faixa{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;background:var(--surface)}
+.faixa.t-porta{border-left-color:var(--ink-3)}
+.faixa.t-vao{border-left-color:var(--mark)}
+.faixa .l1{display:grid;grid-template-columns:minmax(0,1fr) 104px;gap:8px;align-items:center}
+.faixa .l2{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.faixa .mmv{font:500 12px var(--f-mono);color:var(--ink-3);min-width:62px}
+.faixa .stepper{width:128px;height:36px}
+.faixa .stepper output{font-size:13px}
+.faixa .mv{margin-left:auto;display:flex;gap:6px}
+.faixa .ic{width:36px;height:36px;border:1px solid var(--line-2);border-radius:8px;background:var(--surface);color:var(--ink-2);font-size:16px;line-height:1}
+.faixa .ic:disabled{opacity:.35}
+.faixa .ic.rm{color:var(--err)}
+.faixas-add{display:flex;gap:6px;flex-wrap:wrap}
+.faixa .l3{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.faixa .l3 label{display:flex;flex-direction:column;gap:3px;min-width:0}
+.faixa .l3 label span{font:600 11px var(--f-display);font-stretch:110%;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3)}
+.faixa .l3 select.sel{height:38px;font-size:14px}
+.check{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+.check input{width:22px;height:22px;margin:1px 0 0;accent-color:var(--accent);flex:none}
+.check span{display:flex;flex-direction:column;gap:2px;font-weight:600;font-size:14px}
+.check small{font-weight:400;font-size:12.5px;color:var(--ink-2)}
 .aviso{padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--warn) 12%,var(--surface));border:1px solid color-mix(in srgb,var(--warn) 40%,transparent);font-size:13px}
 .vazio{padding:22px;text-align:center;color:var(--ink-2)}
 
@@ -351,6 +373,7 @@ textarea.area::placeholder{color:var(--ink-3)}
             <div class="field"><span>Espessura do MDF</span>
               <div class="seg" id="in-T"><button type="button" data-v="15" aria-pressed="false">15 mm</button><button type="button" data-v="18" aria-pressed="true">18 mm</button></div>
             </div>
+            <label class="check"><input type="checkbox" id="in-conf" checked><span>Conferir as proporções com o desenho do modelo<small>Uma segunda leitura compara o desenho com a foto. Fica mais fiel, mas demora mais.</small></span></label>
             <button class="btn" id="btn-gerar" type="button" disabled>Gerar projeto 3D</button>
             <div id="status" hidden></div>
           </div>

@@ -36,6 +36,72 @@
   }
   function bool(v, d) { return v === undefined || v === null ? d : (v === true || v === 'true' || v === 1); }
 
+  /* ---------- faixas de altura das colunas ---------- */
+  var FAIXA_T = { gaveta: 'gaveta', gavetas: 'gaveta', porta: 'porta', portas: 'porta', vao: 'vao', 'vão': 'vao', aberto: 'vao', nicho: 'vao' };
+
+  /* menor altura de frente, em mm, que cabe cada tipo de faixa */
+  function minFaixa(t, T) {
+    if (t === 'gaveta') return Math.max(18, T + 4) + 50 + Math.max(28, T + 10);
+    return t === 'porta' ? 150 : 100;
+  }
+
+  /* frações (soma 1) proporcionais aos pesos, cada uma com no mínimo min[i] / total */
+  function fracoes(pesos, mins, total) {
+    var n = pesos.length, i, f = [], fixo = [], mf = mins.map(function (m) { return m / total; });
+    if (n === 1) return [1];
+    for (i = 0; i < n; i++) fixo.push(false);
+    for (var it = 0; it <= n; it++) {
+      var livre = 1, soma = 0, mudou = false;
+      for (i = 0; i < n; i++) { if (fixo[i]) livre -= mf[i]; else soma += pesos[i]; }
+      for (i = 0; i < n; i++) f[i] = fixo[i] ? mf[i] : (soma > 0 ? livre * pesos[i] / soma : 0);
+      for (i = 0; i < n; i++) if (!fixo[i] && f[i] < mf[i] - 1e-9) { fixo[i] = true; mudou = true; }
+      if (!mudou) break;
+    }
+    var tot = f.reduce(function (a, x) { return a + x; }, 0) || 1;
+    return f.map(function (x) { return x / tot; });
+  }
+
+  /* transforma a coluna (formato novo, com faixas, ou o antigo, com gavetas e resto) em faixas normalizadas */
+  function normFaixas(c, q, Hr, semGaveta) {
+    var fz = [], T = q.T;
+    if (Array.isArray(c.faixas) && c.faixas.length) {
+      c.faixas.forEach(function (f) {
+        f = f || {};
+        var t = FAIXA_T[String(f.t != null ? f.t : f.tipo).toLowerCase()];
+        if (!t) return;
+        var h = Number(f.h != null ? f.h : f.altura);
+        fz.push({
+          t: t, h: h > 0 && isFinite(h) ? h : 0, prat: t === 'gaveta' ? 0 : rd(clamp(f.prat != null ? f.prat : f.prateleiras, 0, 8, 0)),
+          folhas: [1, 2].indexOf(Number(f.folhas)) >= 0 ? Number(f.folhas) : 0, lado: f.lado === 'esq' || f.lado === 'dir' ? f.lado : ''
+        });
+      });
+      var vals = fz.filter(function (f) { return f.h > 0; });
+      var med = vals.length ? vals.reduce(function (a, f) { return a + f.h; }, 0) / vals.length : 1;
+      fz.forEach(function (f) { if (!(f.h > 0)) f.h = med; });
+    }
+    if (!fz.length) {
+      var g = semGaveta ? 0 : rd(clamp(c.gavetas, 0, 8, 0));
+      var resto = ['portas', 'aberto', 'nenhum'].indexOf(c.resto) >= 0 ? c.resto : (g > 0 ? 'nenhum' : 'aberto');
+      if (g === 0 && resto === 'nenhum') resto = 'aberto';
+      var unit = g ? (resto === 'nenhum' ? Hr / g : Math.max(minFaixa('gaveta', T), Math.min(q.alturaGaveta, (Hr - 160) / g))) : 0;
+      for (var k = 0; k < g; k++) fz.push({ t: 'gaveta', h: unit, prat: 0, folhas: 0, lado: '' });
+      if (resto !== 'nenhum') fz.push({ t: resto === 'portas' ? 'porta' : 'vao', h: g ? Math.max(Hr - g * unit, 1) : Hr, prat: rd(clamp(c.prateleiras, 0, 8, 0)), folhas: 0, lado: '' });
+    }
+    if (semGaveta) fz.forEach(function (f) { if (f.t === 'gaveta') f.t = 'vao'; });
+    fz = fz.slice(0, 8);
+    function somaMin() { return fz.reduce(function (a, f) { return a + minFaixa(f.t, T); }, 0); }
+    while (fz.length > 1 && somaMin() > Hr) fz.pop();
+    var fr = fracoes(fz.map(function (f) { return f.h; }), fz.map(function (f) { return minFaixa(f.t, T); }), Hr);
+    var acc = 0;
+    return fz.map(function (f, i) {
+      var h = i === fz.length - 1 ? Math.round((1 - acc) * 10000) / 10000 : Math.round(fr[i] * 10000) / 10000;
+      acc += h;
+      var o = { t: f.t, h: h, prat: f.prat };
+      if (f.t === 'porta') { o.folhas = f.folhas || 0; o.lado = f.lado || ''; }
+      return o;
+    });
+  }
+
   /* ---------- parâmetros ---------- */
   function normalize(raw) {
     raw = raw || {};
@@ -77,20 +143,91 @@
       var cols = Array.isArray(raw.colunas) && raw.colunas.length ? raw.colunas : [{ resto: 'portas', prateleiras: 1 }];
       var maxCols = Math.max(1, Math.min(6, Math.floor((q.W - 2 * q.balanco - q.T) / (150 + q.T))));
       var semGaveta = q.D - 2 * q.balanco - q.T - 50 < 150;
+      var Hr = q.H - q.Tt - q.alturaBase;
       q.colunas = cols.slice(0, maxCols).map(function (c) {
         c = c || {};
-        var g = semGaveta ? 0 : rd(clamp(c.gavetas, 0, 6, 0));
-        var resto = ['portas', 'aberto', 'nenhum'].indexOf(c.resto) >= 0 ? c.resto : (g > 0 ? 'nenhum' : 'aberto');
-        if (g === 0 && resto === 'nenhum') resto = 'aberto';
-        return {
-          peso: Math.round(clamp(c.peso, 0.4, 3, 1) * 100) / 100,
-          gavetas: g,
-          resto: resto,
-          prateleiras: resto === 'portas' || resto === 'aberto' ? rd(clamp(c.prateleiras, 0, 8, 0)) : 0
-        };
+        return { peso: Math.round(clamp(c.peso, 0.4, 3, 1) * 100) / 100, faixas: normFaixas(c, q, Hr, semGaveta) };
       });
     }
     return q;
+  }
+
+
+  /* ---------- larguras das colunas a partir de pontos da foto ---------- */
+  /* Os pontos vêm em coordenadas da imagem (0 a 1000). A frente do móvel vira um retângulo por uma
+     homografia, e a posição de cada divisória é lida nesse retângulo: a perspectiva sai da conta. */
+  function homografiaQuad(q) {
+    var dst = [[0, 0], [1, 0], [1, 1], [0, 1]], A = [], b = [], i, j, k;
+    for (i = 0; i < 4; i++) {
+      var x = q[i][0], y = q[i][1], u = dst[i][0], v = dst[i][1];
+      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+      A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+    }
+    for (i = 0; i < 8; i++) {
+      var piv = i;
+      for (j = i + 1; j < 8; j++) if (Math.abs(A[j][i]) > Math.abs(A[piv][i])) piv = j;
+      if (Math.abs(A[piv][i]) < 1e-9) return null;
+      var tA = A[i]; A[i] = A[piv]; A[piv] = tA; var tb = b[i]; b[i] = b[piv]; b[piv] = tb;
+      for (j = i + 1; j < 8; j++) {
+        var f = A[j][i] / A[i][i];
+        for (k = i; k < 8; k++) A[j][k] -= f * A[i][k];
+        b[j] -= f * b[i];
+      }
+    }
+    var h = new Array(8);
+    for (i = 7; i >= 0; i--) {
+      var sm = b[i];
+      for (k = i + 1; k < 8; k++) sm -= A[i][k] * h[k];
+      h[i] = sm / A[i][i];
+    }
+    return h;
+  }
+  function aplicaH(h, x, y) {
+    var w = h[6] * x + h[7] * y + 1;
+    if (!(w > 1e-9)) return null;
+    return [(h[0] * x + h[1] * y + h[2]) / w, (h[3] * x + h[4] * y + h[5]) / w];
+  }
+  function ponto(v) {
+    if (!Array.isArray(v) || v.length < 2) return null;
+    var x = Number(v[0]), y = Number(v[1]);
+    return isFinite(x) && isFinite(y) && x > -400 && x < 1400 && y > -400 && y < 1400 ? [x, y] : null;
+  }
+  /* geo: {frente:{se,sd,id,ie}, divisorias:[{topo:[x,y], base:[x,y]}]} ; n = número de colunas.
+     Devolve {frac:[...soma 1]} ou null quando os pontos não formam algo coerente. */
+  function colunasPorGeometria(geo, n) {
+    if (!geo || typeof geo !== 'object' || !(n >= 2 && n <= 6)) return null;
+    var f = geo.frente, ds = geo.divisorias, i;
+    if (!f || !Array.isArray(ds) || ds.length !== n - 1) return null;
+    var q = [ponto(f.se), ponto(f.sd), ponto(f.id), ponto(f.ie)];
+    if (q.some(function (v) { return !v; })) return null;
+    var sinal = 0;
+    for (i = 0; i < 4; i++) {
+      var a = q[i], b = q[(i + 1) % 4], c = q[(i + 2) % 4];
+      var cr = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+      if (!cr || (sinal && (cr > 0) !== (sinal > 0))) return null;
+      sinal = cr;
+    }
+    var H = homografiaQuad(q);
+    if (!H) return null;
+    var us = [0];
+    for (i = 0; i < ds.length; i++) {
+      var d = ds[i] || {}, pts = [ponto(d.topo), ponto(d.base)].filter(Boolean), soma = 0, k;
+      if (!pts.length) return null;
+      for (k = 0; k < pts.length; k++) {
+        var r = aplicaH(H, pts[k][0], pts[k][1]);
+        if (!r) return null;
+        soma += r[0];
+      }
+      us.push(soma / pts.length);
+    }
+    us.push(1);
+    var frac = [];
+    for (i = 1; i < us.length; i++) {
+      var w = us[i] - us[i - 1];
+      if (!(w >= 0.08 && w <= 0.85)) return null;
+      frac.push(w);
+    }
+    return { frac: frac };
   }
 
   /* ---------- peças ---------- */
@@ -162,7 +299,7 @@
     var Wc = W - 2 * bal, xL = -Wc / 2, xR = Wc / 2;
     var zb = -D / 2 + bal;
     var cols = p.colunas, nb = cols.length;
-    var hasFronts = cols.some(function (c) { return c.gavetas > 0 || c.resto === 'portas'; });
+    var hasFronts = cols.some(function (c) { return c.faixas.some(function (f) { return f.t !== 'vao'; }); });
     var zFrontOuter = D / 2 - bal;
     var zf = zFrontOuter - (hasFronts ? Tf : 0);
     var Dc = zf - zb;
@@ -182,7 +319,8 @@
     }
     if (p.base === 'pes') {
       var s = 2 * T, n = 0;
-      [[xL + 20, zb + 30], [xR - 20 - s, zb + 30], [xL + 20, zf - 30 - s], [xR - 20 - s, zf - 30 - s]].forEach(function (c) {
+      var za = Math.max(0, Math.min(30, (Dc - 2 * s) / 2 - 2));
+      [[xL + 20, zb + za], [xR - 20 - s, zb + za], [xL + 20, zf - za - s], [xR - 20 - s, zf - za - s]].forEach(function (c) {
         n++;
         B.add('Pé ' + n, 'Pé', 'pe', [c[0], 0, c[1]], [c[0] + s, P, c[1] + s],
           { tAxis: 0, solido: true, corte: { L: P, W: s, T: T, qtd: 2 }, nota: 'colar 2 peças' });
@@ -211,44 +349,57 @@
     var shelfDepth = Dc - 22;
     var fy0 = P, fy1 = yTop;
     var Hr = fy1 - fy0;
-    cols.forEach(function (c) {
-      if (c.gavetas <= 0) return;
-      if (c.resto !== 'nenhum') {
-        var mx = Math.floor((Hr - 160) / 90);
-        if (mx >= 1) c.gavetas = Math.min(c.gavetas, mx);
-        else { c.resto = 'nenhum'; c.gavetas = Math.max(1, Math.min(c.gavetas, Math.floor(Hr / 90))); }
-      } else c.gavetas = Math.max(1, Math.min(c.gavetas, Math.floor(Hr / 90)));
-    });
+    var Ls = slideLen(Dc - 50);
+    B.faixasMm = []; B.frenteW = [];
 
     for (i = 0; i < nb; i++) {
-      var c = cols[i], bay = bays[i];
+      var c = cols[i], bay = bays[i], fz = c.faixas, nf = fz.length, j;
       var left = i === 0 ? lat1 : divs[i - 1];
       var right = i === nb - 1 ? lat2 : divs[i];
       var fx0 = i === 0 ? xL : bay.xl - T / 2;
       var fx1 = i === nb - 1 ? xR : bay.xr + T / 2;
       var tag = nb > 1 ? ' · coluna ' + (i + 1) : '';
-      var yRem0 = y0, yRem1 = y1, yDz0 = fy1;
+      B.frenteW.push(fx1 - fx0);
 
-      // gavetas
-      if (c.gavetas > 0) {
-        var ng = c.gavetas;
-        var unit = Math.floor(c.resto === 'nenhum' ? Hr / ng : Math.max(90, Math.min(p.alturaGaveta, (Hr - 160) / ng)));
-        yDz0 = c.resto === 'nenhum' ? fy0 : fy1 - ng * unit;
-        var Ls = slideLen(Dc - 50);
-        for (var k = 0; k < ng; k++) {
-          var yk1 = fy1 - k * unit, yk0 = yk1 - unit;
+      // limites das faixas (arredondamento acumulado, de cima para baixo)
+      var yb = [fy1], acc = 0;
+      for (j = 0; j < nf; j++) { acc += fz[j].h; yb.push(fy1 - Math.round(acc * Hr)); }
+      yb[nf] = fy0;
+      B.faixasMm.push(fz.map(function (f, q) { return yb[q] - yb[q + 1]; }));
+
+      // painéis fixos entre faixas (só não há entre duas faixas de gaveta)
+      var panel = [null], nPan = 0, kPan = 0, nPorta = 0, kPorta = 0;
+      for (j = 1; j < nf; j++) if (!(fz[j - 1].t === 'gaveta' && fz[j].t === 'gaveta')) nPan++;
+      fz.forEach(function (f) { if (f.t === 'porta') nPorta++; });
+      for (j = 1; j < nf; j++) {
+        var uT = fz[j - 1].t, lT = fz[j].t;
+        if (uT === 'gaveta' && lT === 'gaveta') { panel[j] = null; continue; }
+        var ptop = uT === 'gaveta' ? yb[j] + 6 : lT === 'gaveta' ? yb[j] - 4 : yb[j] + T / 2;
+        panel[j] = { y0: ptop - T, y1: ptop };
+        kPan++;
+        B.add('Prateleira fixa' + tag + (nPan > 1 ? ' · ' + kPan : ''), 'Prateleira fixa', 'prateleira',
+          [bay.xl, ptop - T, zf - shelfDepth], [bay.xr, ptop, zf], { tAxis: 1 });
+      }
+
+      var kg = 0;
+      for (j = 0; j < nf; j++) {
+        var f = fz[j], fb1 = yb[j], fb0 = yb[j + 1];
+
+        if (f.t === 'gaveta') {
+          var yk1 = fb1, yk0 = fb0;
+          kg++;
           var gid = 'g' + (++B.gav);
           var an = { tipo: 'gaveta', curso: Math.round(Ls * 0.7) };
-          var fr = B.add('Frente de gaveta' + tag + ' · ' + (k + 1), 'Frente de gaveta', 'frente',
+          var fr = B.add('Frente de gaveta' + tag + ' · ' + kg, 'Frente de gaveta', 'frente',
             [fx0 + GAP / 2, yk0 + GAP / 2, zf], [fx1 - GAP / 2, yk1 - GAP / 2, zf + Tf], { tAxis: 2, anim: an, gaveta: gid });
           if (p.puxador === 'barra' || p.puxador === 'botao') {
             B.hw.puxadores++;
             B.deco.push({ pid: fr.id, tipo: p.puxador, orient: 'h', len: 160, pos: [(fr.min[0] + fr.max[0]) / 2, (fr.min[1] + fr.max[1]) / 2, zf + Tf] });
           }
-          var bBot = yk0 + Math.max(18, T + 4), bTop = yk1 - 28;
-          var bH = Math.max(60, bTop - bBot);
+          var bBot = yk0 + Math.max(18, T + 4), bTop = yk1 - Math.max(28, T + 10);
+          var bH = Math.max(50, bTop - bBot);
           var bx0 = bay.xl + 13, bx1 = bay.xr - 13;
-          var lbl = 'gaveta' + tag + ' · ' + (k + 1);
+          var lbl = 'gaveta' + tag + ' · ' + kg;
           B.add('Lateral de ' + lbl, 'Lateral de gaveta', 'gaveta', [bx0, bBot, zf - Ls], [bx0 + 15, bBot + bH, zf], { tAxis: 0, anim: an, gaveta: gid });
           B.add('Lateral de ' + lbl, 'Lateral de gaveta', 'gaveta', [bx1 - 15, bBot, zf - Ls], [bx1, bBot + bH, zf], { tAxis: 0, anim: an, gaveta: gid });
           B.add('Frente interna de ' + lbl, 'Frente interna de gaveta', 'gaveta', [bx0 + 15, bBot, zf - 15], [bx1 - 15, bBot + bH, zf], { tAxis: 2, anim: an, gaveta: gid });
@@ -256,80 +407,79 @@
           B.add('Fundo de ' + lbl, 'Fundo de gaveta', 'gaveta', [bx0 + 9, bBot + 8, zf - Ls + 9], [bx1 - 9, bBot + 14, zf - 9], { tAxis: 1, anim: an, gaveta: gid, veio: false });
           var key = 'Corrediça telescópica 45 mm · ' + Ls + ' mm (par)';
           B.hw.corredicas[key] = (B.hw.corredicas[key] || 0) + 1;
+          continue;
         }
-        if (c.resto !== 'nenhum') {
-          B.add('Prateleira fixa sob gavetas' + tag, 'Prateleira fixa', 'prateleira', [bay.xl, yDz0 + 6 - T, zf - shelfDepth], [bay.xr, yDz0 + 6, zf], { tAxis: 1 });
-          yRem1 = yDz0 + 6 - T;
-        } else {
-          yRem1 = y0;
-        }
-      }
 
-      // portas
-      if (c.resto === 'portas') {
-        var dTop = c.gavetas > 0 ? yDz0 : fy1;
-        var regW = fx1 - fx0;
-        var nd = regW > 520 ? 2 : 1;
-        var dw = rd((regW - GAP - (nd - 1) * GAP) / nd);
-        var dy0 = fy0 + GAP / 2, dy1 = dTop - GAP / 2;
-        var dh = dy1 - dy0;
-        for (var d = 0; d < nd; d++) {
-          var dx0 = fx0 + GAP / 2 + d * (dw + GAP);
-          var lado = nd === 2 ? (d === 0 ? 'esq' : 'dir') : (nb === 1 ? 'esq' : i === 0 ? 'esq' : i === nb - 1 ? 'dir' : 'esq');
-          var pivotX = lado === 'esq' ? dx0 : dx0 + dw;
-          var door = B.add('Porta' + tag + (nd > 1 ? ' · ' + (d + 1) : ''), 'Porta', 'frente',
-            [dx0, dy0, zf], [dx0 + dw, dy1, zf + Tf], { tAxis: 2, anim: { tipo: 'porta', lado: lado, pivot: [pivotX, (dy0 + dy1) / 2, zf + Tf] } });
-          var nh = dh <= 900 ? 2 : dh <= 1500 ? 3 : dh <= 2000 ? 4 : 5;
-          var inset = Math.min(100, dh / 4);
-          var cx = lado === 'esq' ? dx0 + 22.5 : dx0 + dw - 22.5;
-          for (var h = 0; h < nh; h++) {
-            var hy = dy0 + inset + (dh - 2 * inset) * h / (nh - 1);
-            B.hole(door, 2, -1, [cx, hy, zf], 35, 12.5, 'caneco');
-          }
-          B.hw.dobradicas += nh;
-          if (p.puxador === 'barra' || p.puxador === 'botao') {
-            B.hw.puxadores++;
-            var hx = lado === 'esq' ? dx0 + dw - 35 : dx0 + 35;
-            var hyc = dy1 - 100;
-            if (dh > 1100) hyc = Math.max(dy0 + 100, Math.min((dy0 + dy1) / 2, 1050));
-            else if (dh < 300) hyc = (dy0 + dy1) / 2;
-            B.deco.push({ pid: door.id, tipo: p.puxador, orient: 'v', len: 160, pos: [hx, hyc, zf + Tf] });
-          }
-        }
-      }
+        // região interna da faixa (entre os painéis vizinhos, a base e o tampo)
+        var yRem0 = j < nf - 1 && panel[j + 1] ? panel[j + 1].y1 : y0;
+        var yRem1 = j > 0 && panel[j] ? panel[j].y0 : y1;
 
-      // prateleiras
-      var hI = yRem1 - yRem0;
-      var nsh = Math.min(c.prateleiras, Math.max(0, Math.floor((hI - 100) / (T + 100))));
-      if (nsh > 0 && (c.resto === 'portas' || c.resto === 'aberto')) {
-        var prev = yRem0, levels = {}, shelves = 0;
-        for (var j = 1; j <= nsh; j++) {
-          var ideal = yRem0 + (hI - nsh * T) * j / (nsh + 1) + (j - 1) * T;
-          var kk = Math.round((ideal - yRem0) / 32);
-          var yb = yRem0 + 32 * Math.max(1, kk);
-          if (yb < prev + T + 32 && j > 1) yb = prev + T + 32;
-          if (yb + T > yRem1 - 32) continue;
-          prev = yb;
-          shelves++;
-          var fixa = p.prateleirasFixas;
-          var sh = B.add('Prateleira' + tag, 'Prateleira', 'prateleira',
-            [bay.xl + (fixa ? 0 : 1), yb, zf - shelfDepth], [bay.xr - (fixa ? 0 : 1), yb + T, zf], { tAxis: 1, movel: !fixa });
-          if (!fixa) {
-            B.hw.pinos += 4;
-            var k0 = Math.round((yb - yRem0) / 32);
-            for (var dk = -2; dk <= 2; dk++) levels[k0 + dk] = true;
+        // portas
+        if (f.t === 'porta') {
+          kPorta++;
+          var regW = fx1 - fx0;
+          var nd = f.folhas ? (f.folhas === 2 && regW < 300 ? 1 : f.folhas) : (regW > 520 ? 2 : 1);
+          if (nd === 1 && regW > 640) B.notas.push('Porta única de ' + Math.round(regW) + ' mm de largura' + tag + ': acima de uns 600 mm ela tende a empenar com o tempo. Considere duas folhas.');
+          var dw = rd((regW - GAP - (nd - 1) * GAP) / nd);
+          var dy0 = fb0 + GAP / 2, dy1 = fb1 - GAP / 2;
+          var dh = dy1 - dy0;
+          for (var d = 0; d < nd; d++) {
+            var dx0 = fx0 + GAP / 2 + d * (dw + GAP);
+            var lado = nd === 2 ? (d === 0 ? 'esq' : 'dir') : (f.lado || (nb === 1 ? 'esq' : i === 0 ? 'esq' : i === nb - 1 ? 'dir' : 'esq'));
+            var pivotX = lado === 'esq' ? dx0 : dx0 + dw;
+            var door = B.add('Porta' + tag + (nPorta > 1 ? ' · nível ' + kPorta : '') + (nd > 1 ? ' · ' + (d + 1) : ''), 'Porta', 'frente',
+              [dx0, dy0, zf], [dx0 + dw, dy1, zf + Tf], { tAxis: 2, anim: { tipo: 'porta', lado: lado, pivot: [pivotX, (dy0 + dy1) / 2, zf + Tf] } });
+            var nh = dh <= 900 ? 2 : dh <= 1500 ? 3 : dh <= 2000 ? 4 : 5;
+            var inset = Math.min(100, dh / 4);
+            var cx = lado === 'esq' ? dx0 + 22.5 : dx0 + dw - 22.5;
+            for (var h = 0; h < nh; h++) {
+              var hy = dy0 + inset + (dh - 2 * inset) * h / (nh - 1);
+              B.hole(door, 2, -1, [cx, hy, zf], 35, 12.5, 'caneco');
+            }
+            B.hw.dobradicas += nh;
+            if (p.puxador === 'barra' || p.puxador === 'botao') {
+              B.hw.puxadores++;
+              var hx = lado === 'esq' ? dx0 + dw - 35 : dx0 + 35;
+              var hyc = dy1 - 100;
+              if (dh > 1100) hyc = Math.max(dy0 + 100, Math.min((dy0 + dy1) / 2, 1050));
+              else if (dh < 300) hyc = (dy0 + dy1) / 2;
+              B.deco.push({ pid: door.id, tipo: p.puxador, orient: 'v', len: 160, pos: [hx, hyc, zf + Tf] });
+            }
           }
         }
-        if (!p.prateleirasFixas) {
-          var zs = [zf - 37, zb + 58];
-          Object.keys(levels).forEach(function (lv) {
-            var yh = yRem0 + 32 * Number(lv) - 3;
-            if (yh < yRem0 + 20 || yh > yRem1 - 20) return;
-            zs.forEach(function (z) {
-              B.hole(left, 0, 1, [bay.xl, yh, z], 5, Math.min(12, T - 3), 'pino');
-              B.hole(right, 0, -1, [bay.xr, yh, z], 5, Math.min(12, T - 3), 'pino');
+
+        // prateleiras
+        var hI = yRem1 - yRem0;
+        var nsh = Math.min(f.prat, Math.max(0, Math.floor((hI - 100) / (T + 100))));
+        if (nsh > 0) {
+          var prev = yRem0, levels = {};
+          for (var jj = 1; jj <= nsh; jj++) {
+            var ideal = yRem0 + (hI - nsh * T) * jj / (nsh + 1) + (jj - 1) * T;
+            var kk = Math.round((ideal - yRem0) / 32);
+            var yb2 = yRem0 + 32 * Math.max(1, kk);
+            if (yb2 < prev + T + 32 && jj > 1) yb2 = prev + T + 32;
+            if (yb2 + T > yRem1 - 32) continue;
+            prev = yb2;
+            var fixa = p.prateleirasFixas;
+            B.add('Prateleira' + tag, 'Prateleira', 'prateleira',
+              [bay.xl + (fixa ? 0 : 1), yb2, zf - shelfDepth], [bay.xr - (fixa ? 0 : 1), yb2 + T, zf], { tAxis: 1, movel: !fixa });
+            if (!fixa) {
+              B.hw.pinos += 4;
+              var k0 = Math.round((yb2 - yRem0) / 32);
+              for (var dk = -2; dk <= 2; dk++) levels[k0 + dk] = true;
+            }
+          }
+          if (!p.prateleirasFixas) {
+            var zs = [zf - 37, zb + 58];
+            Object.keys(levels).forEach(function (lv) {
+              var yh = yRem0 + 32 * Number(lv) - 3;
+              if (yh < yRem0 + 20 || yh > yRem1 - 20) return;
+              zs.forEach(function (z) {
+                B.hole(left, 0, 1, [bay.xl, yh, z], 5, Math.min(12, T - 3), 'pino');
+                B.hole(right, 0, -1, [bay.xr, yh, z], 5, Math.min(12, T - 3), 'pino');
+              });
             });
-          });
+          }
         }
       }
     }
@@ -545,7 +695,7 @@
     return {
       params: p, parts: B.parts, holes: B.holes, furosPorPeca: porPeca, deco: B.deco, linhas: lines,
       ferragens: res.ferragens, fitas: res.fitas, areaPorEsp: res.areaPorEsp, totalPecas: res.pecas,
-      baias: B.baias || [], notas: B.notas, bounds: { min: mn, max: mx, W: mx[0] - mn[0], H: mx[1] - mn[1], D: mx[2] - mn[2] },
+      baias: B.baias || [], frenteW: B.frenteW || [], faixasMm: B.faixasMm || [], notas: B.notas, bounds: { min: mn, max: mx, W: mx[0] - mn[0], H: mx[1] - mn[1], D: mx[2] - mn[2] },
       contagemFuros: contarFuros(B.holes)
     };
   }
@@ -775,8 +925,8 @@
       }
     },
     {
-      id: 'comoda', nome: 'Cômoda com 4 gavetas', nota: 'Carvalho · 800 × 900',
-      params: { familia: 'armario', nome: 'Cômoda', W: 800, D: 450, H: 900, T: 18, Tt: 25, acabamento: 'carvalho', base: 'rodape', alturaBase: 70, puxador: 'barra', colunas: [{ peso: 1, gavetas: 4, resto: 'nenhum' }] }
+      id: 'comoda', nome: 'Cômoda com 4 gavetas de alturas diferentes', nota: 'Carvalho · 800 × 900',
+      params: { familia: 'armario', nome: 'Cômoda', W: 800, D: 450, H: 900, T: 18, Tt: 25, acabamento: 'carvalho', base: 'rodape', alturaBase: 70, puxador: 'barra', colunas: [{ peso: 1, faixas: [{ t: 'gaveta', h: 17 }, { t: 'gaveta', h: 21 }, { t: 'gaveta', h: 28 }, { t: 'gaveta', h: 34 }] }] }
     },
     {
       id: 'banco', nome: 'Banco', nota: 'MDF cru · 900 × 450',
@@ -791,6 +941,6 @@
   return {
     ACABAMENTOS: ACABAMENTOS, SHEETS: SHEETS, PRESETS: PRESETS,
     normalize: normalize, build: build, nest: nest, csv: csv, texto: texto, elevacao: elevacao,
-    fitaTexto: fitaTexto, fitaLargura: fitaLargura, dirNome: dirNome
+    fitaTexto: fitaTexto, fitaLargura: fitaLargura, dirNome: dirNome, colunasPorGeometria: colunasPorGeometria
   };
 });
